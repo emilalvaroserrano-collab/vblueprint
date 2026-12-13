@@ -1,0 +1,313 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cinematic direction v2",
+  "type": "object",
+  "required": [
+    "environment",
+    "camera",
+    "performance",
+    "lighting",
+    "sound",
+    "continuity",
+    "choreography"
+  ],
+  "properties": {
+    "environment": {
+      "type": "object",
+      "required": [
+        "location_layout",
+        "time_weather",
+        "background_activity",
+        "materials_textures",
+        "depth_composition",
+        "environmental_motion"
+      ],
+      "properties": {
+        "location_layout": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "time_weather": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "background_activity": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "materials_textures": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "depth_composition": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "environmental_motion": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        }
+      }
+    },
+    "camera": {
+      "type": "object",
+      "required": [
+        "shot_type",
+        "angle",
+        "position",
+        "lens",
+        "movement_speed_stabilization",
+        "framing_safe_area",
+        "depth_of_field_focus"
+      ],
+      "properties": {
+        "shot_type": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "angle": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "position": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "lens": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "movement_speed_stabilization": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "framing_safe_area": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "depth_of_field_focus": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        }
+      }
+    },
+    "performance": {
+      "type": "object",
+      "required": [
+        "identity_wardrobe",
+        "body_posture_balance",
+        "face_emotion_eyeline",
+        "hands_grip_contact",
+        "object_interaction",
+        "micro_motion"
+      ],
+      "properties": {
+        "identity_wardrobe": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "body_posture_balance": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "face_emotion_eyeline": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "hands_grip_contact": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "object_interaction": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "micro_motion": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        }
+      }
+    },
+    "lighting": {
+      "type": "object",
+      "required": [
+        "key_direction",
+        "ambient_fill",
+        "shadows",
+        "color_temperature_grade",
+        "reflections",
+        "visual_style"
+      ],
+      "properties": {
+        "key_direction": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "ambient_fill": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "shadows": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "color_temperature_grade": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "reflections": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "visual_style": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        }
+      }
+    },
+    "sound": {
+      "type": "object",
+      "required": [
+        "ambience",
+        "sfx",
+        "foley",
+        "dialogue",
+        "music",
+        "silence",
+        "transitions",
+        "timing_levels_distance_acoustics"
+      ],
+      "properties": {
+        "ambience": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "sfx": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "foley": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "dialogue": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "music": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "silence": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "transitions": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "timing_levels_distance_acoustics": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        }
+      }
+    },
+    "continuity": {
+      "type": "object",
+      "required": [
+        "reference_ids",
+        "opening_state",
+        "ending_state",
+        "screen_direction",
+        "transition_reason"
+      ],
+      "properties": {
+        "reference_ids": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "opening_state": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "ending_state": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "screen_direction": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        },
+        "transition_reason": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16000
+        }
+      }
+    },
+    "choreography": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "action"
+        ],
+        "properties": {
+          "start": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "action": {
+            "type": "string",
+            "minLength": 16
+          }
+        }
+      }
+    }
+  }
+}

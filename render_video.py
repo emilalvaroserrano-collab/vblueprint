@@ -70,6 +70,9 @@ def main():
         if abs(start-prev)>1e-5 or n<=0: fail(f'Gap, overlap or empty scene: {sid}')
         if s['media_type'] not in ('video','image'): fail(f'Unsupported media type: {sid}')
         if cfg.get('creative',{}).get('require_cinematic_direction',False): validate_cinematic(s)
+        if cfg.get('cinematic_direction_version')==2:
+            from cinematic_direction import validate
+            validate(s.get('direction'),end-start)
         if not s.get('provenance') or not s.get('rights'): fail(f'Asset provenance and rights required: {sid}')
         continuity=s.get('continuity',{}); mode=continuity.get('mode','hard_cut')
         if mode not in ('hard_cut','continue'): fail(f'Invalid continuity mode: {sid}')
@@ -109,6 +112,7 @@ def main():
         print('Missing assets:', ', '.join(missing) or 'none'); print('Timeline/config checks passed; editorial review not performed.'); return
     cache=output/'cache'; cache.mkdir(exist_ok=True); ledger=[]; clips=[]
     refs=output/'continuity'; refs.mkdir(exist_ok=True)
+    visual_qa=cfg.get('visual_qa',{}); qa_results=[]
     for index,(s,n,p) in enumerate(rows):
         sid=s['id']; continuity=s.get('continuity',{}); mode=continuity.get('mode','hard_cut'); reference=None; reference_hash=None
         if mode=='continue':
@@ -136,6 +140,42 @@ def main():
             print(f'GENERATE {sid} ({mode})',flush=True); run(cmd,timeout=float(provider.get('timeout_seconds',1800)),cwd=root)
             need(p); stream(p,'video')
             if reference: dump(sidecar,{'reference_sha256':reference_hash,'request_sha256':request_hash,'asset_sha256':hashfile(p)})
+        if visual_qa.get('required'):
+            from cinematic_qa import review_clip
+            from settings_db import persist_prompts
+            from copy import deepcopy
+            actual_scene=deepcopy(s); audit=p.with_suffix('.qa-revision.json')
+            if audit.is_file():
+                saved=json.loads(audit.read_text())
+                if saved.get('asset_sha256')==hashfile(p):actual_scene=saved['scene']
+            qa_ref=reference
+            if qa_ref is None and index:
+                prev=clips[-1];qa_ref=refs/(prev.stem+'-qa-last.png')
+                if not qa_ref.is_file():
+                    run(['ffmpeg','-v','error','-y','-i',prev,'-vf',f'select=eq(n\\,{rows[index-1][1]-1})','-frames:v','1','-threads','1',qa_ref])
+            report=review_clip(p,actual_scene,n/fps,qa_ref,visual_qa['model'],output/'scene_qa')
+            if report['verdict']=='fail' and adapter and not args.assemble_only and visual_qa.get('max_regenerations',0)>0 and not audit.exists():
+                # Keep original failed take and prompt; repair only the defective scene.
+                correction=report.get('correction','').strip()
+                if not correction:fail(f'QA rejected {sid} without actionable correction; review required.')
+                rejected=output/'rejected';rejected.mkdir(exist_ok=True)
+                bad=rejected/(sid+'-'+hashfile(p)[:16]+p.suffix)
+                p.replace(bad)
+                actual_scene['prompt']=s['prompt']+'\nQA CORRECTION: '+correction
+                actual_scene['seed']=1+(s['seed']+104729)%2147483646
+                pid=root.name if re.fullmatch(r'[a-f0-9]{32}',root.name) else root.parent.parent.name
+                persist_prompts(pid,hashobj(actual_scene),[actual_scene],cfg.get('video_engine','ltx'),m.get('continuity_bible',{}))
+                ctx=dict(actual_scene);ctx.update(output=str(p),outdir=str(p.parent),width=w,height=h,fps=fps,orientation=orientation,aspect_ratio='9:16' if orientation=='vertical' else '16:9',seconds=math.ceil(n/fps),topic=cfg['topic'],purpose=cfg['content_purpose'],start_image=str(reference) if reference else '',reference_sha256=reference_hash or '',previous_scene_id=continuity.get('previous_scene_id') or '')
+                print(f'REGENERATE {sid} after sampled visual QA',flush=True)
+                run([str(x).format_map(ctx) for x in adapter],timeout=float(provider.get('timeout_seconds',1800)),cwd=root)
+                need(p);stream(p,'video')
+                dump(audit,{'asset_sha256':hashfile(p),'scene':actual_scene})
+                if reference:dump(sidecar,{'reference_sha256':reference_hash,'request_sha256':request_hash,'asset_sha256':hashfile(p)})
+                report=review_clip(p,actual_scene,n/fps,qa_ref,visual_qa['model'],output/'scene_qa')
+            qa_results.append(report)
+            dump(output/'scene_qa_summary.json',qa_results)
+            if report['verdict']!='sampled_pass':
+                fail(f'Visual QA {report["verdict"]} for {sid}; review evidence in output/scene_qa. Final assembly blocked.')
         digest=hashfile(p); ledger.append({'scene':sid,'asset':str(p),'sha256':digest,'provenance':s['provenance'],'rights':s['rights'],'label':s.get('label',''),'continuity_mode':mode,'previous_scene_id':continuity.get('previous_scene_id'),'start_image':str(reference) if reference else None,'start_image_sha256':reference_hash})
         fit=s.get('fit',v.get('fit','cover')); d=n/fps
         if fit=='cover': vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}'
@@ -187,7 +227,7 @@ def main():
     info=probe(tmp); vs=next(s for s in info['streams'] if s['codec_type']=='video'); actual=float(info['format']['duration']); audio_count=sum(s['codec_type']=='audio' for s in info['streams']); sub_count=sum(s['codec_type']=='subtitle' for s in info['streams'])
     if [vs['width'],vs['height']]!=[w,h] or Fraction(vs['avg_frame_rate'])!=fps or abs(actual-dur)>max(0.1,2/fps) or audio_count<1 or sub_count!=len(tracks): fail('Final technical QA failed; temporary file retained.')
     run(['ffmpeg','-v','error','-xerror','-i',tmp,'-f','null','-']); tmp.replace(final)
-    qa={'status':'TECHNICAL_PASS_EDITORIAL_REVIEW_PENDING','topic':cfg['topic'],'purpose':cfg['content_purpose'],'orientation':orientation,'resolution':[w,h],'fps':fps,'target_duration_seconds':expected,'master_duration_seconds':dur,'output_duration_seconds':actual,'scene_count':len(rows),'master_sha256':hashfile(master),'final_sha256':hashfile(final),'audio_tracks':audio_count,'subtitle_tracks':sub_count,'burned_captions':bool(burn),'decode_check':'pass','editorial_checks_pending':['visual relevance and continuity (including first/last frame handoff, motion and absence of resets)','cinematic framing, camera movement, lighting, action realism and source quality','caption accuracy and timing','audio balance and intelligibility','asset rights and disclosure','platform safe zones']}
+    qa={'sampled_visual_qa':qa_results,'status':'TECHNICAL_AND_SAMPLED_VISUAL_PASS_EDITORIAL_REVIEW_PENDING' if visual_qa.get('required') else 'TECHNICAL_PASS_EDITORIAL_REVIEW_PENDING','topic':cfg['topic'],'purpose':cfg['content_purpose'],'orientation':orientation,'resolution':[w,h],'fps':fps,'target_duration_seconds':expected,'master_duration_seconds':dur,'output_duration_seconds':actual,'scene_count':len(rows),'master_sha256':hashfile(master),'final_sha256':hashfile(final),'audio_tracks':audio_count,'subtitle_tracks':sub_count,'burned_captions':bool(burn),'decode_check':'pass','editorial_checks_pending':['visual relevance and continuity (including first/last frame handoff, motion and absence of resets)','cinematic framing, camera movement, lighting, action realism and source quality','caption accuracy and timing','audio balance and intelligibility','asset rights and disclosure','platform safe zones']}
     dump(output/'qa_report.json',qa); print(json.dumps(qa,indent=2)); print(f'OUTPUT {final}')
 
 if __name__=='__main__': main()

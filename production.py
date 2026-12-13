@@ -67,11 +67,15 @@ def transcribe(d,master,emit):
     tmp.unlink(missing_ok=True)
     return cues
 
-def slots(cues,dur,fps):
+def slots(cues,dur,fps,policy=None,engine="ltx"):
+    policy=policy or {"min":3,"preferred":5,"max":7}
+    minimum=float(policy["min"]);maximum=min(float(policy["max"]),15 if engine=="h3" else 7)
+    preferred=min(max(float(policy["preferred"]),minimum),maximum)
+    if not 0<minimum<=preferred<=maximum:raise ValueError("Invalid provider pacing policy")
     edges=[0.]; ends=[b for a,b,t in cues]
-    while dur-edges[-1]>7:
-        start=edges[-1]; candidates=[x for x in ends if start+3<=x<=start+7 and dur-x>=3]
-        end=min(candidates,key=lambda x:abs(x-start-5)) if candidates else start+5
+    while dur-edges[-1]>maximum:
+        start=edges[-1]; candidates=[x for x in ends if start+minimum<=x<=start+maximum and dur-x>=minimum]
+        end=min(candidates,key=lambda x:abs(x-start-preferred)) if candidates else start+preferred
         edge=round(end*fps)/fps
         if edge<=start: raise ValueError("Invalid shot boundary")
         edges.append(edge)
@@ -117,6 +121,9 @@ def narration_info(d):
 
 def pipeline(b,g,emit,job_log):
     from studio import brief,normalize,SYSTEM,SCENE
+    from cinematic_direction import SCRIPT_SYSTEM
+    from settings_db import persist_prompts
+    from render_video import hashobj
     p=brief(b); retry_id=b.get("retry_id"); d=lookup(retry_id or b["audio_id"]) if retry_id or b.get("audio_id") else folder()
     if (d/"project.json").exists(): raise ValueError("Audio already used in a production; upload again for a fresh run")
     emit("production",id=d.name)
@@ -156,7 +163,7 @@ def pipeline(b,g,emit,job_log):
                 +f"Target duration {p['duration_seconds']} seconds, approximately {round(p['duration_seconds']*145/60)} spoken words. "
                 +"Creative brief: "+json.dumps(context,ensure_ascii=False)+"\nEditorial treatment:\n"+analysis)
             parts=[]
-            for delta in chunks(g,b["model"],"You are an expert narration writer. Return only the complete spoken TTS script.",prompt):
+            for delta in chunks(g,b["model"],SCRIPT_SYSTEM,prompt):
                 parts.append(delta);emit("script_delta",text=delta)
             narration="".join(parts).strip()
         if not narration or len(narration)>100000: raise ValueError("Invalid narration")
@@ -187,13 +194,18 @@ def pipeline(b,g,emit,job_log):
     if analysis: p["topic_analysis"]=analysis
     emit("duration",seconds=dur)
     if (d/"audio/tts_metadata.json").is_file(): p["audio"]["tts"]=json.loads((d/"audio/tts_metadata.json").read_text())
-    timeline=slots(cues,dur,p["video"]["fps"])
+    engine=b.get("engine","ltx")
+    timeline=slots(cues,dur,p["video"]["fps"],p["creative"]["scene_duration_seconds"],engine)
     emit("timeline_ready",count=len(timeline),seconds=dur)
     emit("stage",text=f"04 / Streaming full cinematic storyboard: {len(timeline)} audio-aligned shots")
     from storyboard_planner import plan_storyboard
     save_json(d/"audio/timeline.json",timeline)
-    plan=plan_storyboard(g,b["model"],p,narration,timeline,emit)
+    plan=plan_storyboard(g,b["model"],p,narration,timeline,emit,engine=engine,cinematic=True)
+    persist_prompts(d.name,hashobj(plan),plan["scenes"],engine,plan["continuity_bible"])
     emit("plan",plan=plan,brief=b,id=d.name)
+    p["cinematic_direction_version"]=2
+    p["video_engine"]=engine
+    p["visual_qa"]={"required":True,"model":"qwen3.5:4b","max_regenerations":1}
 
     (d/"captions").mkdir(exist_ok=True); (d/"assets").mkdir(exist_ok=True)
     srt="\n\n".join(f"{i}\n{timestamp(a)} --> {timestamp(z)}\n{t}" for i,(a,z,t) in enumerate(cues,1))+"\n"
@@ -204,11 +216,12 @@ def pipeline(b,g,emit,job_log):
     if not burn: emit("stage",text="FFmpeg has no libass subtitles filter; embedding selectable captions instead")
     p["captions"].update(enabled=True,burn=burn,selectable_srt=["captions/grouped.srt"])
     args=[sys.executable,str(ADAPTER),"--output","{output}","--seconds","{seconds}","--aspect","{aspect_ratio}","--seed","{seed}"]
+    args += ["--engine",engine,"--quality","quick" if engine=="ltx" else "draft"]
     p["provider"]={"argv":args+["--prompt={prompt}"],"i2v_argv":args+["--start-image","{start_image}","--prompt={prompt}"],"timeout_seconds":3800}
     for s in plan["scenes"]:
         s["provenance"]="Local Phosphene LTX AI-generated illustrative footage"
         s["rights"]="AI-generated; publication rights and editorial disclosure require review"
-    save_json(d/"project.json",p);save_json(d/"scene_manifest.json",{"timing_status":plan["timing_status"],"scenes":plan["scenes"]})
+    save_json(d/"project.json",p);save_json(d/"scene_manifest.json",{"timing_status":plan["timing_status"],"continuity_bible":plan["continuity_bible"],"scenes":plan["scenes"]})
     (d/"narration.txt").write_text(narration)
     if not b.get("auto_video",True):
         emit("stage",text="Storyboard saved; ready to generate video")

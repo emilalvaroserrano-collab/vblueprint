@@ -49,6 +49,11 @@ def normalize(raw,p,narration=''):
   if mode not in ('hard_cut','continue') or (not i and mode!='hard_cut'): raise ValueError(f'Invalid continuity mode at {sid}')
   row['continuity'].update(mode=mode,previous_scene_id=f'shot_{i:03d}' if mode=='continue' else None)
   row['sound_design']=strings(s.get('sound_design'),['ambience','sfx','music_direction'])
+  if 'direction' in s:
+   from cinematic_direction import validate
+   row['direction']=validate(s['direction'],end-start)
+   if isinstance(s.get('compiled_prompt'),str): row['compiled_prompt']=s['compiled_prompt']
+   if isinstance(s.get('prompt_override'),str): row['prompt_override']=s['prompt_override']
   if mode=='continue':
    suffix=' Begin from the supplied exact final frame of the preceding normalized clip; continue the unfinished motion without resetting identity, props, lighting or camera pose.'
    if suffix not in row['prompt']: row['prompt']+=suffix
@@ -117,6 +122,16 @@ class Handler(BaseHTTPRequestHandler):
    if path in ('/','/app.js','/style.css'):
     f=ROOT/'web'/('index.html' if path=='/' else path[1:]); self.reply(200,f.read_bytes(),{'/':'text/html; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'}[path]); return
    if path=='/api/config': self.reply(200,{'providers':[{'id':k,'name':v[0],'base':v[1],'env':v[2]} for k,v in PROVIDERS.items()],'default_provider':os.environ.get('AI_PROVIDER','ollama'),'render_project':bool(self.server.render_project),'ffmpeg':bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))}); return
+   if path=='/api/topic':
+    from settings_db import latest_topic, SettingsUnavailable
+    try: self.reply(200,latest_topic())
+    except SettingsUnavailable as e: self.reply(503,{'error':str(e)})
+    return
+   if path.startswith('/api/prompt-history/'):
+    from settings_db import prompt_history,SettingsUnavailable
+    try: self.reply(200,{'revisions':prompt_history(path.rsplit('/',1)[-1])})
+    except SettingsUnavailable as e: self.reply(503,{'error':str(e)})
+    return
    if path=='/api/settings':
     from settings_db import load, SettingsUnavailable
     try: self.reply(200,load())
@@ -242,6 +257,11 @@ class Handler(BaseHTTPRequestHandler):
    n=int(self.headers.get('Content-Length','0'))
    if not 0<n<=2*1024*1024: raise ValueError('Invalid request size')
    b=json.loads(self.rfile.read(n)); path=urlsplit(self.path).path
+   if path=='/api/topic':
+    from settings_db import save_topic,SettingsUnavailable
+    try: self.reply(200,save_topic(b.get('topic')))
+    except SettingsUnavailable as e: self.reply(503,{'error':str(e)})
+    return
    if path=='/api/settings':
     from settings_db import save, sanitize, save_credential, SettingsUnavailable
     clean=sanitize(b.get('settings'))
@@ -331,7 +351,11 @@ class Handler(BaseHTTPRequestHandler):
     from production import ADAPTER
     args=[sys.executable,str(ADAPTER),'--output','{output}','--seconds','{seconds}','--aspect','{aspect_ratio}','--seed','{seed}']
     expected={'argv':args+['--prompt={prompt}'],'i2v_argv':args+['--start-image','{start_image}','--prompt={prompt}'],'timeout_seconds':3800}
-    if config.get('provider')!=expected: raise ValueError('Untrusted or incompatible saved adapter')
+    variants=[expected]
+    for engine,quality in (('ltx','quick'),('h3','draft')):
+     ext=args+['--engine',engine,'--quality',quality]
+     variants.append({'argv':ext+['--prompt={prompt}'],'i2v_argv':ext+['--start-image','{start_image}','--prompt={prompt}'],'timeout_seconds':3800})
+    if config.get('provider') not in variants: raise ValueError('Untrusted or incompatible saved adapter')
     with LOCK:
      if JOB['status']=='running': raise ValueError('A production is already running')
      JOB.clear(); JOB.update(id=d.name,status='running',stage='Resuming saved storyboard and narration',log='')

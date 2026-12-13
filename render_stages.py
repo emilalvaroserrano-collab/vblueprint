@@ -26,10 +26,24 @@ def prepare(d,phase,engine,review=None):
         seeds.append(seed)
         if not i:s["continuity"]["mode"]="hard_cut"
     plan=normalize(review,p,narration)
+    p["video_engine"]=engine
+    if p.get("cinematic_direction_version")==2:
+        from cinematic_direction import compile_prompt,validate_bible
+        from settings_db import persist_prompts
+        bible=validate_bible(original.get("continuity_bible"))
+        plan["continuity_bible"]=bible
+        for s,edited in zip(plan["scenes"],review["scenes"]):
+            full=compile_prompt(s,p,bible,engine)
+            # Preserve user edits as additional directions, never discard mandatory fields.
+            edited_prompt=edited.get("prompt","")
+            if edited_prompt!=edited.get("compiled_prompt",edited_prompt):s["prompt_override"]=edited_prompt
+            if s.get("prompt_override"):full+="\nUSER REVIEW NOTES: "+s["prompt_override"]
+            s["compiled_prompt"]=full;s["prompt"]=full
     for s,seed in zip(plan["scenes"],seeds):
         s["seed"]=seed;s["provenance"]="Local Phosphene "+engine+" generated footage"
         s["rights"]="AI-generated; editorial disclosure and rights require review"
     plan["timing_status"]="STT_SEGMENT_ALIGNED"
+    if p.get("cinematic_direction_version")==2: persist_prompts(d.name,hashobj(plan),plan["scenes"],engine,bible)
     key=phase+"-"+hashobj([engine,plan,p["audio"]["sha256"],p["video"]])[:16]
     take=d/"takes"/key
     take.mkdir(parents=True,exist_ok=True)

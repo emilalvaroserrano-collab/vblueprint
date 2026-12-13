@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "topic": "REPLACE_WITH_TOPIC",
+  "content_purpose": "REPLACE_WITH_PURPOSE",
+  "target_audience": "REPLACE_WITH_AUDIENCE",
+  "language": "English",
+  "duration_seconds": 60,
+  "duration_tolerance_seconds": 0.25,
+  "creative": {
+    "format": "documentary",
+    "style": "photorealistic cinematic live-action",
+    "tone": "engaging and credible",
+    "platform": "YouTube Shorts, TikTok, Facebook Reels",
+    "scene_duration_seconds": {
+      "min": 3,
+      "preferred": 5,
+      "max": 7
+    },
+    "call_to_action": "",
+    "asset_priority": [
+      "provided media",
+      "licensed stock",
+      "verified archival",
+      "AI-generated footage"
+    ],
+    "require_cinematic_direction": true,
+    "quality_target": "Full HD or higher, native aspect ratio preferred",
+    "prefer_moving_footage": true,
+    "script_generator_instructions": "VIDEO_SCRIPT_GENERATOR.md",
+    "continuous_scene_policy": "inherit_previous_final_frame"
+  },
+  "video": {
+    "orientation": "vertical",
+    "resolution": null,
+    "fps": 30,
+    "fit": "cover",
+    "max_freeze_seconds": 0.25,
+    "encoder": "libx264"
+  },
+  "audio": {
+    "master": "audio/narration.wav",
+    "sha256": null,
+    "keep_master_track": true,
+    "layers": []
+  },
+  "captions": {
+    "enabled": true,
+    "burn": "captions/grouped.srt",
+    "selectable_srt": [
+      "captions/grouped.srt",
+      "captions/word_level.srt"
+    ]
+  },
+  "scene_manifest": "scene_manifest.json",
+  "provider": {
+    "argv": [],
+    "timeout_seconds": 1800,
+    "i2v_argv": []
+  },
+  "output_dir": "output"
+}

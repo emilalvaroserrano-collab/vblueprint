@@ -1,0 +1,9 @@
+productions/
+output/
+logs/
+backups/
+*.log
+*.pid
+*.key
+.env*
+__pycache__/

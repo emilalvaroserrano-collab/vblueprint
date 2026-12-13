@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "scenes": [
+    {
+      "id": "shot_001",
+      "chapter": "hook",
+      "start": 0,
+      "end": 5,
+      "narration_anchor": "REPLACE_WITH_EXACT_NARRATION_SPAN",
+      "prompt": "REPLACE_WITH_SELF_CONTAINED_PHOTOREALISTIC_HD_PROMPT_INCLUDING_CAMERA_DIRECTION_AND_ACTION",
+      "seed": 12701,
+      "asset": "assets/shot_001.mp4",
+      "media_type": "video",
+      "source_offset_seconds": 0,
+      "fit": "cover",
+      "provenance": "REPLACE_WITH_ACTUAL_PROVIDER_OR_SOURCE_URL",
+      "rights": "REPLACE_WITH_VERIFIED_LICENSE_OR_GENERATION_TERMS",
+      "label": "",
+      "scene_type": "establishing",
+      "narrative_function": "Introduce the setting and central subject",
+      "emotional_beat": "Curiosity",
+      "visual_action": "REPLACE_WITH_ORDERED_SUBJECT_ACTION",
+      "cinematography": {
+        "shot_size": "Wide shot (WS)",
+        "camera_angle": "Eye-level, three-quarter view",
+        "lens": "35mm full-frame equivalent",
+        "camera_movement": "Slow motivated dolly-in",
+        "framing": "REPLACE_WITH_ORIENTATION_SPECIFIC_COMPOSITION_AND_SAFE_AREAS",
+        "focus": "Subject in focus; environment readable",
+        "lighting": "Natural directional light, coherent shadows",
+        "color_grade": "Natural cinematic grade",
+        "transition_out": "Hard cut"
+      },
+      "continuity": {
+        "references": "REPLACE_WITH_CHARACTER_ENVIRONMENT_PROP_REFERENCES_OR_NONE",
+        "start_state": "REPLACE_WITH_OPENING_VISUAL_STATE",
+        "end_state": "REPLACE_WITH_ENDING_VISUAL_STATE",
+        "mode": "hard_cut",
+        "previous_scene_id": null
+      },
+      "sound_design": {
+        "ambience": "REPLACE_WITH_CONTEXTUAL_AMBIENCE_OR_NONE",
+        "sfx": "REPLACE_WITH_TIMED_EFFECTS_OR_NONE",
+        "music_direction": "Subtle score under narration"
+      },
+      "quality_target": "Photorealistic cinematic Full HD, native aspect ratio preferred",
+      "negative_prompt": "No distorted anatomy, identity drift, impossible physics, warped objects, unintended text or watermarks."
+    }
+  ]
+}

@@ -145,6 +145,21 @@ class Handler(BaseHTTPRequestHandler):
      self.reply(200,{'id':pid,'take':key,'phase':take['phase'],'status':j.get('status'),'stage':j.get('stage'),'error':j.get('error'),'clips':rows,'video':prefix+'final.mp4' if final.is_file() else None}); return
     rows=clips(d); final=d/'output/final.mp4'
     self.reply(200,{'id':pid,'status':j.get('status'),'stage':j.get('stage'),'error':j.get('error'),'clips':rows,'video':'/api/video/'+pid if final.is_file() else None}); return
+   if path=='/api/narration/current':
+    from production import PROJECTS,lookup,narration_info
+    with LOCK: j=dict(JOB)
+    pid=j.get('id')
+    if pid:
+     self.reply(200,narration_info(lookup(pid))); return
+    if j.get('status')=='running':
+     self.reply(200,{'ready':False}); return
+    candidates=sorted(PROJECTS.glob('*/audio/narration.wav'),key=lambda p:p.stat().st_mtime,reverse=True)
+    candidates+=sorted(PROJECTS.glob('*/audio/narration.original'),key=lambda p:p.stat().st_mtime,reverse=True)
+    for f in sorted(candidates,key=lambda p:p.stat().st_mtime,reverse=True):
+     if not re.fullmatch(r'[a-f0-9]{32}',f.parent.parent.name): continue
+     info=narration_info(f.parent.parent)
+     if info.get('ready'): self.reply(200,info); return
+    self.reply(200,{'ready':False}); return
    if path.startswith('/api/narration/'):
     from production import lookup
     from gallery_gateway import Handler as GalleryHandler

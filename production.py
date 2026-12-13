@@ -1,5 +1,5 @@
 """Audio-led production orchestrator. All media actions use fixed local adapters."""
-import json, math, re, shutil, subprocess, sys, secrets
+import json, math, re, shutil, subprocess, sys, secrets, threading
 from pathlib import Path
 from stream_llm import chunks
 from render_video import duration, hashfile
@@ -84,6 +84,37 @@ def slots(cues,dur,fps):
 
 def save_json(p,obj): p.write_text(json.dumps(obj,ensure_ascii=False,indent=2)+"\n")
 
+PREVIEW_LOCK=threading.Lock()
+
+def narration_info(d):
+    audio=d/"audio"; wav=audio/"narration.wav"; uploaded=audio/"narration.original"
+    # Generated WAV is published atomically by Ergo; uploaded audio is complete after upload validation.
+    master=wav if wav.is_file() else uploaded if uploaded.is_file() and (audio/"transcript.srt").is_file() else None
+    if master is None and uploaded.is_file() and (audio/"preview.mp3").is_file(): master=uploaded
+    if master is None:return {"id":d.name,"ready":False}
+    with PREVIEW_LOCK:
+        preview=audio/"preview.mp3"
+        if not preview.is_file() or preview.stat().st_mtime_ns<master.stat().st_mtime_ns:
+            tmp=audio/"preview.partial.mp3"
+            try:
+                subprocess.run(["ffmpeg","-v","error","-y","-i",str(master),"-vn","-c:a","libmp3lame","-b:a","128k",str(tmp)],check=True,timeout=300)
+                tmp.replace(preview)
+            finally:tmp.unlink(missing_ok=True)
+        stat=master.stat()
+        meta=audio/"preview_info.json"
+        info={}
+        if meta.is_file():
+            try:info=json.loads(meta.read_text())
+            except ValueError:pass
+        if info.get("revision")!=stat.st_mtime_ns:
+            info={"revision":stat.st_mtime_ns,"seconds":duration(master)}
+            save_json(meta,info)
+        result={"id":d.name,"ready":True,"url":"/api/narration/"+d.name,"seconds":info["seconds"],"source":"tts" if master==wav else "upload"}
+        if (audio/"tts_metadata.json").is_file() and master==wav:
+            try:result["voice"]=json.loads((audio/"tts_metadata.json").read_text()).get("voice_label","")
+            except ValueError:pass
+        return result
+
 def pipeline(b,g,emit,job_log):
     from studio import brief,normalize,SYSTEM,SCENE
     p=brief(b); retry_id=b.get("retry_id"); d=lookup(retry_id or b["audio_id"]) if retry_id or b.get("audio_id") else folder()
@@ -139,16 +170,14 @@ def pipeline(b,g,emit,job_log):
     dur=duration(master)
     if not 3<=dur<=3600: raise ValueError("Measured narration duration is outside 3–3600 seconds")
     emit("stage",text="Master audio complete; measuring actual narration timeline")
-    preview=d/"audio/preview.mp3"
-    if not preview.is_file():
-        tmp=preview.with_suffix(".partial.mp3")
-        try:
-            subprocess.run(["ffmpeg","-v","error","-y","-i",str(master),"-vn","-c:a","libmp3lame","-b:a","128k",str(tmp)],check=True,timeout=300)
-            tmp.replace(preview)
-        finally:tmp.unlink(missing_ok=True)
-    emit("audio_ready",url="/api/narration/"+d.name,seconds=dur)
+    if master.name=="narration.original" and not (d/"audio/transcript.srt").is_file():
+        # Validate/transcribe first so a concurrent HTTP reader cannot expose a partial upload.
+        cues=transcribe(d,master,emit)
+    info=narration_info(d)
+    if not info.get("ready"): raise ValueError("Narration preview unavailable")
+    emit("audio_ready",**info)
     transcript=d/"audio/transcript.srt"
-    cues=parse_srt(transcript.read_text(),dur) if retry_id and transcript.is_file() else transcribe(d,master,emit)
+    cues=cues or (parse_srt(transcript.read_text(),dur) if retry_id and transcript.is_file() else transcribe(d,master,emit))
     if not narration:
         narration=" ".join(t for a,z,t in cues)
         emit("script_delta",text=narration)

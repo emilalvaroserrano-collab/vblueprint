@@ -6,3 +6,5 @@
 
 /* Persistent sidebar settings */
 aside{display:flex;flex-direction:column;align-self:stretch} .settings-footer{margin-top:auto;padding-top:16px} .settings-footer button{margin-top:10px} .settings-footer small{display:block;color:var(--muted);font-size:11px;line-height:1.5} #settingsStatus{overflow-wrap:anywhere}
+
+.generated-narration{grid-column:1/-1;border:1px solid var(--line);border-radius:8px;padding:14px;margin:2px 0 8px}.generated-narration audio{display:block;width:100%;margin-top:10px}.generated-narration audio[hidden],#narrationDownload[hidden]{display:none}.generated-narration p{margin:8px 0}.generated-narration a{font-size:12px;color:inherit}

@@ -57,6 +57,14 @@ with tempfile.TemporaryDirectory(prefix="framecraft-stream-test-") as tmp:
                 if e["type"] in ("stage","done","error","render_log"): print(e,flush=True)
         errors=[e for e in events if e["type"]=="error"]
         assert not errors,errors
+        types=[e["type"] for e in events]
+        assert types.index("audio_ready") < types.index("timeline_ready") < types.index("storyboard_delta") < types.index("plan")
+        assert "analysis_delta" not in types
+        audio_event=next(e for e in events if e["type"]=="audio_ready")
+        with req(audio_event["url"],headers={"Range":"bytes=0-31"}) as r:
+            assert r.status==206 and r.headers["Content-Type"]=="audio/mpeg" and len(r.read())==32
+        print("PASS event ordering and narration preview",flush=True)
+
         assert any(e["type"]=="script_delta" for e in events)
         assert sum(e["type"]=="storyboard_delta" for e in events)>2
         done=events[-1]; assert done["type"]=="done" and done["status"]=="complete",done

@@ -12,7 +12,7 @@ def project(pid):
     d=ROOT/"productions"/pid
     if not d.is_dir(): raise ValueError("Production not found")
     return d
-def clips(d):
+def clips(d,url_prefix=None):
     mf=d/"scene_manifest.json"
     if not mf.is_file(): return []
     rows=json.loads(mf.read_text())["scenes"]; out=[]
@@ -22,7 +22,7 @@ def clips(d):
         candidates=[p for p in (d/"output/cache").glob(sid+"-*.mp4") if CLIP.fullmatch(p.name) and p.is_file() and p.stat().st_size>0]
         candidates.sort(key=lambda p:p.stat().st_mtime,reverse=True)
         p=candidates[0] if candidates else None
-        out.append({"id":sid,"start":s["start"],"end":s["end"],"mode":s.get("continuity",{}).get("mode"),"anchor":s.get("narration_anchor",""),"url":"/api/clip/"+d.name+"/"+p.name if p else None})
+        out.append({"id":sid,"start":s["start"],"end":s["end"],"mode":s.get("continuity",{}).get("mode"),"anchor":s.get("narration_anchor",""),"url":(url_prefix or "/api/clip/"+d.name+"/")+p.name if p else None})
     return out
 
 class Handler(BaseHTTPRequestHandler):
@@ -63,16 +63,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(block);self.wfile.flush()
         except (BrokenPipeError,ConnectionResetError):pass
         finally:c.close()
-    def serve_clip(self,p):
+    def serve_clip(self,p,content_type="video/mp4"):
         size=p.stat().st_size;lo=0;hi=size-1;status=200
         if self.headers.get("Range"):
             m=re.fullmatch(r"bytes=(\d*)-(\d*)",self.headers["Range"])
-            if not m or not any(m.groups()):return self.json(416,{"error":"Invalid range"})
+            if not m or not any(m.groups()):return (self.reply if hasattr(self,"reply") else self.json)(416,{"error":"Invalid range"})
             if m[1]:lo=int(m[1]);hi=min(hi,int(m[2])) if m[2] else hi
             else:lo=max(0,size-int(m[2]))
-            if not 0<=lo<=hi<size:return self.json(416,{"error":"Invalid range"})
+            if not 0<=lo<=hi<size:return (self.reply if hasattr(self,"reply") else self.json)(416,{"error":"Invalid range"})
             status=206
-        self.send_response(status);self.send_header("Content-Type","video/mp4");self.send_header("Accept-Ranges","bytes");self.send_header("Content-Length",str(hi-lo+1));self.send_header("Cache-Control","private, max-age=3600")
+        self.send_response(status);self.send_header("Content-Type",content_type);self.send_header("Accept-Ranges","bytes");self.send_header("Content-Length",str(hi-lo+1));self.send_header("Cache-Control","private, max-age=3600")
         if status==206:self.send_header("Content-Range",f"bytes {lo}-{hi}/{size}")
         self.end_headers()
         try:

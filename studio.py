@@ -130,8 +130,30 @@ class Handler(BaseHTTPRequestHandler):
      items=sorted((ROOT/'productions').glob('*/scene_manifest.json'),key=lambda x:x.stat().st_mtime,reverse=True)
      pid=items[0].parent.name if items else None
     if not pid: self.reply(200,{'status':j.get('status'),'clips':[]}); return
-    d=project(pid); rows=clips(d); final=d/'output/final.mp4'
+    d=project(pid)
+    if (d/'active_take.json').is_file():
+     from render_stages import TAKE
+     take=json.loads((d/'active_take.json').read_text()); key=take.get('key','')
+     if not TAKE.fullmatch(key): raise ValueError('Invalid take')
+     t=d/'takes'/key; prefix='/api/take/'+pid+'/'+key+'/'
+     rows=clips(t,prefix); final=t/'output/final.mp4'
+     self.reply(200,{'id':pid,'take':key,'phase':take['phase'],'status':j.get('status'),'stage':j.get('stage'),'error':j.get('error'),'clips':rows,'video':prefix+'final.mp4' if final.is_file() else None}); return
+    rows=clips(d); final=d/'output/final.mp4'
     self.reply(200,{'id':pid,'status':j.get('status'),'stage':j.get('stage'),'error':j.get('error'),'clips':rows,'video':'/api/video/'+pid if final.is_file() else None}); return
+   if path.startswith('/api/narration/'):
+    from production import lookup
+    from gallery_gateway import Handler as GalleryHandler
+    f=lookup(path.rsplit('/',1)[-1])/'audio/preview.mp3'
+    if not f.is_file(): self.reply(404,{'error':'Narration preview not ready'}); return
+    GalleryHandler.serve_clip(self,f,'audio/mpeg'); return
+   if path.startswith('/api/take/'):
+    from gallery_gateway import project, CLIP, Handler as GalleryHandler
+    from render_stages import TAKE
+    parts=path.split('/')
+    if len(parts)!=6 or not TAKE.fullmatch(parts[4]) or not (parts[5]=='final.mp4' or CLIP.fullmatch(parts[5])): raise ValueError('Invalid take asset')
+    t=project(parts[3])/'takes'/parts[4]/'output'; f=t/'final.mp4' if parts[5]=='final.mp4' else t/'cache'/parts[5]
+    if not f.is_file(): self.reply(404,{'error':'Video not ready'}); return
+    GalleryHandler.serve_clip(self,f); return
    if path.startswith('/api/clip/'):
     from gallery_gateway import project, CLIP, Handler as GalleryHandler
     parts=path.split('/')
@@ -164,8 +186,26 @@ class Handler(BaseHTTPRequestHandler):
        self.wfile.write(block); remaining-=len(block)
     except (BrokenPipeError,ConnectionResetError): pass
     return
+   if path=='/api/review':
+    with LOCK: pid=JOB.get('id')
+    from production import PROJECTS
+    candidates=[PROJECTS/pid] if pid else [p.parent for p in sorted(PROJECTS.glob('*/project.json'),key=lambda p:p.stat().st_mtime,reverse=True)]
+    for d in candidates:
+     if not (d/'project.json').is_file() or not (d/'narration.txt').is_file(): continue
+     p=json.loads((d/'project.json').read_text()); m=json.loads((d/('review.json' if (d/'review.json').is_file() else 'scene_manifest.json')).read_text())
+     m['narration']=(d/'narration.txt').read_text()
+     b={k:p[k] for k in ('topic','content_purpose','target_audience','language','duration_seconds')}; b.update(p['llm'],orientation=p['video']['orientation'],fps=p['video']['fps'],narration=m['narration'])
+     self.reply(200,{'id':d.name,'plan':m,'brief':b}); return
+    self.reply(200,{}); return
    if path=='/api/job':
     with LOCK: data=dict(JOB)
+    if data.get('status') in ('idle','failed'):
+     from production import PROJECTS
+     candidates=[PROJECTS/data['id']] if data.get('id') else sorted(PROJECTS.glob('*'),key=lambda x:x.stat().st_mtime,reverse=True)
+     for d in candidates:
+      if not re.fullmatch(r'[a-f0-9]{32}',d.name) or (d/'project.json').exists(): continue
+      if any((d/'audio'/name).is_file() for name in ('narration.original','narration.wav')):
+       data['retry_id']=d.name; break
     self.reply(200,data); return
    self.reply(404,{'error':'Not found'})
   except ValueError as e: self.reply(400,{'error':str(e)})
@@ -224,6 +264,27 @@ class Handler(BaseHTTPRequestHandler):
     if not g or g.provider!=b.get('provider'): raise ValueError('Connect selected provider first')
     self.reply(200,generate(b,g)); return
    if path=='/api/export': self.reply(200,export(b),'application/zip',{'Content-Disposition':'attachment; filename="video-project.zip"'}); return
+   if path=='/api/render-stage':
+    from gallery_gateway import project
+    from render_stages import prepare
+    d=project(b.get('id','')); phase=b.get('phase'); engine=b.get('engine','ltx')
+    with LOCK:
+     if JOB['status']=='running': raise ValueError('A production is already running')
+     take,key,_=prepare(d,phase,engine,b.get('plan'))
+     JOB.clear(); JOB.update(id=d.name,status='running',phase=phase,take=key,stage='Rendering '+phase,log='')
+    def stage_worker():
+     try:
+      with subprocess.Popen([sys.executable,'-u',str(ROOT/'render_video.py'),str(take/'project.json')],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True) as proc:
+       for line in proc.stdout:
+        with LOCK: JOB['log']=(JOB['log']+line)[-60000:]
+       code=proc.wait()
+      with LOCK:
+       JOB.update(status=('draft_complete' if phase=='draft' else 'complete') if code==0 else 'failed',stage=(phase+' assembly complete') if code==0 else phase+' renderer stopped',exit_code=code)
+       if code==0: JOB['video']='/api/take/'+d.name+'/'+key+'/final.mp4'
+       else: JOB['error']='Renderer stopped; inspect production log'
+     except Exception as e:
+      with LOCK: JOB.update(status='failed',error=str(e))
+    threading.Thread(target=stage_worker,daemon=True).start(); self.reply(202,{'status':'running','id':d.name,'take':key}); return
    if path=='/api/resume':
     from gallery_gateway import project
     d=project(b.get('id','')); cfg=d/'project.json'

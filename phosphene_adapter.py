@@ -21,7 +21,7 @@ def call(kind,args,out,prompt):
     files.extend(out.rglob("*"))
     return files
 def main():
-    p=argparse.ArgumentParser(); p.add_argument("--output",required=True);p.add_argument("--seconds",type=int,required=True);p.add_argument("--aspect",required=True,choices=["9:16","16:9"]);p.add_argument("--seed",type=int,required=True);p.add_argument("--start-image");p.add_argument("--prompt",required=True);a=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument("--output",required=True);p.add_argument("--seconds",type=int,required=True);p.add_argument("--aspect",required=True,choices=["9:16","16:9"]);p.add_argument("--seed",type=int,required=True);p.add_argument("--start-image");p.add_argument("--engine",choices=["ltx","h3"],default="ltx");p.add_argument("--quality",default="quick");p.add_argument("--prompt",required=True);a=p.parse_args()
     global URL
     if not CLI.is_file(): raise RuntimeError("Phosphene CLI not installed")
     URL=select_url()
@@ -36,7 +36,14 @@ def main():
             if not image: raise RuntimeError("No keyframe returned")
         print("Generating I2V "+dest.stem+" with actual start frame",flush=True)
         d=root/"video";d.mkdir()
-        files=call("video",["--engine","ltx","--quality","quick","--seconds",str(max(3,a.seconds)),"--image",image,"--seed",str(a.seed)],d,a.prompt)
+        allowed={"ltx":{"quick","standard","balanced","high","high_720p"},"h3":{"draft","fast_draft","ultra_draft","fast_hd","standard","high","native"}}
+        if a.quality not in allowed[a.engine]: raise ValueError("Invalid quality preset")
+        if a.engine=="h3":
+            length=next((n for n in (3,5,10,15) if n>=a.seconds),None)
+            if length is None: raise ValueError("H3 maximum shot length is 15 seconds")
+            length_args=["--length",str(length)+"s"]
+        else: length_args=["--seconds",str(max(3,a.seconds))]
+        files=call("video",["--engine",a.engine,"--quality",a.quality,*length_args,"--image",image,"--seed",str(a.seed)],d,a.prompt)
         video=next((x for x in files if x.is_file() and x.suffix.lower()==".mp4"),None)
         if not video: raise RuntimeError("No generated video returned")
         tmp=dest.with_suffix(".partial.mp4"); shutil.copy2(video,tmp); tmp.replace(dest)

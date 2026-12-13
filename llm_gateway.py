@@ -4,6 +4,7 @@ import json, os, re, urllib.request, urllib.error, urllib.parse
 from decimal import Decimal, InvalidOperation
 
 PROVIDERS={
+ 'opencode':('OpenCode · Free models',os.environ.get('OPENCODE_BASE_URL','https://localhost').rstrip('/'),'OPENCODE_SERVER_PASSWORD','opencode'),
  'openrouter':('OpenRouter','https://openrouter.ai/api/v1','OPENROUTER_API_KEY','compatible'),
  'gemini':('Google Gemini','https://generativelanguage.googleapis.com/v1beta','GEMINI_API_KEY','gemini'),
  'openai':('OpenAI','https://api.openai.com/v1','OPENAI_API_KEY','compatible'),
@@ -25,8 +26,11 @@ class Gateway:
   if u.scheme not in ('http','https') or not u.hostname or u.username or u.password or u.query or u.fragment: raise ValueError('Invalid API base URL')
   self.key=key or os.environ.get(env,'')
   if provider=='gemini': self.key=self.key or os.environ.get('GOOGLE_API_KEY','')
-  if provider in ('openai','openrouter','gemini','ollama_cloud') and not self.key: raise ValueError(f'Supply API key or set {env}')
+  if provider in ('openai','openrouter','gemini','ollama_cloud','opencode') and not self.key: raise ValueError(f'Supply API key or set {env}')
   self.opener=urllib.request.build_opener(NoRedirect())
+  if self.kind=='opencode':
+   from opencode_gateway import OpenCodeGateway
+   self.opencode=OpenCodeGateway(self.base,self.key,self.opener)
  def call(self,path,body=None):
   headers={'Accept':'application/json'}
   if self.key: headers['x-goog-api-key' if self.kind=='gemini' else 'Authorization']=self.key if self.kind=='gemini' else 'Bearer '+self.key
@@ -55,6 +59,7 @@ class Gateway:
   if self.provider=='openai': return 'paid'
   return 'unknown'
  def models(self):
+  if self.kind=='opencode': return self.opencode.models()
   if self.kind=='gemini':
    items=[]; page=''; seen=set()
    while True:
@@ -71,6 +76,7 @@ class Gateway:
   return sorted({m['id']:m for m in items if m['id']}.values(),key=lambda m:({'free':0,'local':0,'unknown':1,'paid':2}.get(m.get('tier'),1),m['id'].casefold()))
  def chat(self,model,system,prompt):
   if not isinstance(model,str) or not model.strip() or len(model)>300: raise ValueError('Choose or enter a model ID')
+  if self.kind=='opencode': return ''.join(self.opencode.chunks(model,system,prompt,True))
   messages=[{'role':'system','content':system},{'role':'user','content':prompt}]
   if self.kind=='gemini':
    if not re.fullmatch(r'[A-Za-z0-9._-]+',model.removeprefix('models/')): raise ValueError('Invalid Gemini model ID')

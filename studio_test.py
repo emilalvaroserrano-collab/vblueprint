@@ -23,6 +23,7 @@ class Mock(BaseHTTPRequestHandler):
 class Tests(unittest.TestCase):
  def test_providers(self):
   for provider in PROVIDERS:
+   if provider=="opencode":continue # native session contract covered separately
    with self.subTest(provider=provider):
     g=Gateway(provider,key='fake-test-key'); calls=[]
     def mock(path,body=None):
@@ -54,7 +55,7 @@ class Tests(unittest.TestCase):
    headers={'Origin':base,'Content-Type':'application/json'}
    with urllib.request.urlopen(urllib.request.Request(base+path,data=None if b is None else json.dumps(b).encode(),headers=headers),timeout=10) as r:return r.read()
   try:
-   self.assertIn(b'Framecraft',req('/'));self.assertIn(b'/api/produce-stream',req('/app.js'));self.assertEqual(len(json.loads(req('/api/config'))['providers']),6)
+   self.assertIn(b'Framecraft',req('/'));self.assertIn(b'/api/produce-stream',req('/app.js'));self.assertEqual(len(json.loads(req('/api/config'))['providers']),len(PROVIDERS))
    connection=json.loads(req('/api/connect',{'provider':'compatible','base':f'http://127.0.0.1:{mock.server_port}/v1','key':'test-key'}));self.assertEqual(connection['models'][0]['id'],'test-chat')
    b={**B,'orientation':'landscape','token':connection['token']};result=json.loads(req('/api/generate',b));self.assertIn('1920x1080',result['plan']['scenes'][1]['prompt'])
    with zipfile.ZipFile(io.BytesIO(req('/api/export',{'brief':b,'plan':result['plan']}))) as z:self.assertEqual(json.loads(z.read('project.json'))['video']['orientation'],'landscape')

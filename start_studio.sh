@@ -15,4 +15,14 @@ fi
 if [ -r "$HOME/.config/framecraft/ergo-dir" ]; then
   export FRAMECRAFT_ERGO_DIR="$(cat "$HOME/.config/framecraft/ergo-dir")"
 fi
+if [ -r "$HOME/.config/framecraft/opencode-base-url" ]; then
+  export OPENCODE_BASE_URL="$(cat "$HOME/.config/framecraft/opencode-base-url")"
+fi
+if [ -r "$HOME/.config/framecraft/opencode.password" ]; then
+  export OPENCODE_SERVER_PASSWORD="$(cat "$HOME/.config/framecraft/opencode.password")"
+fi
+if [ -r "$HOME/.config/framecraft/default-provider" ]; then
+  export AI_PROVIDER="$(cat "$HOME/.config/framecraft/default-provider")"
+fi
+export OPENCODE_USERNAME="${OPENCODE_USERNAME:-opencode}"
 exec python3 studio.py "$@"

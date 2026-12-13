@@ -3,6 +3,9 @@ import json, re, urllib.request, urllib.parse, urllib.error
 def chunks(g,model,system,prompt,structured=False):
     if not isinstance(model,str) or not model.strip() or len(model)>300:
         raise ValueError("Choose a model")
+    if g.kind=="opencode":
+        yield from g.opencode.chunks(model,system,prompt,structured)
+        return
     messages=[{"role":"system","content":system},{"role":"user","content":prompt}]
     if g.kind=="gemini":
         model=model.removeprefix("models/")

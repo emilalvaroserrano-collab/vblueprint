@@ -116,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
    self.guard(); path=urlsplit(self.path).path
    if path in ('/','/app.js','/style.css'):
     f=ROOT/'web'/('index.html' if path=='/' else path[1:]); self.reply(200,f.read_bytes(),{'/':'text/html; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'}[path]); return
-   if path=='/api/config': self.reply(200,{'providers':[{'id':k,'name':v[0],'base':v[1],'env':v[2]} for k,v in PROVIDERS.items()],'render_project':bool(self.server.render_project),'ffmpeg':bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))}); return
+   if path=='/api/config': self.reply(200,{'providers':[{'id':k,'name':v[0],'base':v[1],'env':v[2]} for k,v in PROVIDERS.items()],'default_provider':os.environ.get('AI_PROVIDER','ollama'),'render_project':bool(self.server.render_project),'ffmpeg':bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))}); return
    if path=='/api/tts/voices':
     from ergo_tts import speakers
     try: self.reply(200,{'engine':'ergo-v3-mlx','voices':speakers()})

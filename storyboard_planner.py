@@ -92,8 +92,10 @@ def plan_storyboard(g,model,p,narration,timeline,emit,engine="ltx",cinematic=Fal
     assert len(accepted)==len(slots)
     result=normalize({"narration":narration,"continuity_bible":bible,"scenes":accepted},p,narration)
     if cinematic:
+        from model_router import annotate
+        annotate(result["scenes"],engine)
         for scene in result["scenes"]:
-            scene["prompt"]=compile_prompt(scene,p,bible,engine)
+            scene["prompt"]=compile_prompt(scene,p,bible,scene["video_engine"])
             scene["compiled_prompt"]=scene["prompt"]
         result["cinematic_direction_version"]=2
     result["timing_status"]="STT_SEGMENT_ALIGNED"

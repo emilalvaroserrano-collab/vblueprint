@@ -54,7 +54,7 @@ def sanitize(raw):
             v=raw[k]
             if not isinstance(v,str) or len(v)>limit:raise ValueError("Invalid "+k)
             out[k]=v
-    for k,values in {"fps":(24,25,30,60),"orientation":("vertical","landscape"),"engine":("ltx","h3"),"workflow":("staged",)}.items():
+    for k,values in {"fps":(24,25,30,60),"orientation":("vertical","landscape"),"engine":("auto","ltx","h3"),"workflow":("staged",),"routing_version":(2,)}.items():
         if k in raw:
             if type(raw[k]) is bool or raw[k] not in values:raise ValueError("Invalid "+k)
             out[k]=raw[k]
@@ -142,7 +142,7 @@ def save_topic(topic):
 def persist_prompts(pid,revision,scenes,engine,bible):
     if not re.fullmatch(r"[a-f0-9]{32}",pid) or not re.fullmatch(r"[a-f0-9]{64}",revision):raise ValueError("Invalid prompt revision")
     migrate_cinematic()
-    rows=[{"production_id":pid,"revision":revision,"scene_id":s["id"],"payload":{"engine":engine,"scene":s,"continuity_bible":bible}} for s in scenes]
+    rows=[{"production_id":pid,"revision":revision,"scene_id":s["id"],"payload":{"engine":s.get("video_engine",engine),"scene":s,"continuity_bible":bible}} for s in scenes]
     sql("INSERT INTO cinematic_prompt_history(production_id,revision,scene_id,payload) SELECT production_id,revision,scene_id,payload FROM jsonb_to_recordset("+encode_json(rows)+") AS r(production_id text,revision text,scene_id text,payload jsonb) ON CONFLICT DO NOTHING;")
 
 def prompt_history(pid):

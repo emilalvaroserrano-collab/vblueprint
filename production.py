@@ -127,6 +127,14 @@ def pipeline(b,g,emit,job_log):
     p=brief(b); retry_id=b.get("retry_id"); d=lookup(retry_id or b["audio_id"]) if retry_id or b.get("audio_id") else folder()
     if (d/"project.json").exists(): raise ValueError("Audio already used in a production; upload again for a fresh run")
     emit("production",id=d.name)
+    from model_router import capabilities,annotate,adapter_config
+    from reference_assets import attach
+    opening=None
+    if b.get("reference_id"):
+        opening=attach(b["reference_id"],d,p["video"]["orientation"])
+    elif (d/"opening_reference.png").is_file():
+        opening={"path":"opening_reference.png","sha256":hashfile(d/"opening_reference.png"),"role":"opening_frame","fit":"contain"}
+    if opening:p["opening_reference"]=opening
     master=d/"audio/narration.original"; narration=""; analysis=""; cues=None
     if retry_id:
         if b.get("audio_id"): raise ValueError("Choose saved narration or a new upload, not both")
@@ -192,15 +200,23 @@ def pipeline(b,g,emit,job_log):
     if analysis: p["topic_analysis"]=analysis
     b=dict(b,duration_seconds=dur,narration=narration);p=brief(b)
     if analysis: p["topic_analysis"]=analysis
+    if opening:p["opening_reference"]=opening
     emit("duration",seconds=dur)
     if (d/"audio/tts_metadata.json").is_file(): p["audio"]["tts"]=json.loads((d/"audio/tts_metadata.json").read_text())
-    engine=b.get("engine","ltx")
+    engine=b.get("engine","auto")
     timeline=slots(cues,dur,p["video"]["fps"],p["creative"]["scene_duration_seconds"],engine)
     emit("timeline_ready",count=len(timeline),seconds=dur)
     emit("stage",text=f"04 / Streaming full cinematic storyboard: {len(timeline)} audio-aligned shots")
     from storyboard_planner import plan_storyboard
     save_json(d/"audio/timeline.json",timeline)
     plan=plan_storyboard(g,b["model"],p,narration,timeline,emit,engine=engine,cinematic=True)
+    from cinematic_direction import compile_prompt
+    if b.get("auto_video",True):annotate(plan["scenes"],engine,available=capabilities())
+    for scene in plan["scenes"]:
+        scene["prompt"]=compile_prompt(scene,p,plan["continuity_bible"],scene["video_engine"])
+        if opening and scene["id"]=="shot_001":
+            scene["prompt"]+="\nUse the supplied opening image as the initial visible state. Preserve its subject, layout and identity; animate the intended action without an abrupt reset."
+        scene["compiled_prompt"]=scene["prompt"]
     persist_prompts(d.name,hashobj(plan),plan["scenes"],engine,plan["continuity_bible"])
     emit("plan",plan=plan,brief=b,id=d.name)
     p["cinematic_direction_version"]=2
@@ -215,11 +231,9 @@ def pipeline(b,g,emit,job_log):
     burn="captions/grouped.srt" if re.search(r"\bsubtitles\s+V",filters) else None
     if not burn: emit("stage",text="FFmpeg has no libass subtitles filter; embedding selectable captions instead")
     p["captions"].update(enabled=True,burn=burn,selectable_srt=["captions/grouped.srt"])
-    args=[sys.executable,str(ADAPTER),"--output","{output}","--seconds","{seconds}","--aspect","{aspect_ratio}","--seed","{seed}"]
-    args += ["--engine",engine,"--quality","quick" if engine=="ltx" else "draft"]
-    p["provider"]={"argv":args+["--prompt={prompt}"],"i2v_argv":args+["--start-image","{start_image}","--prompt={prompt}"],"timeout_seconds":3800}
+    p["provider"]=adapter_config(ADAPTER)
     for s in plan["scenes"]:
-        s["provenance"]="Local Phosphene LTX AI-generated illustrative footage"
+        s["provenance"]="Local Phosphene "+s["video_engine"]+" AI-generated footage"
         s["rights"]="AI-generated; publication rights and editorial disclosure require review"
     save_json(d/"project.json",p);save_json(d/"scene_manifest.json",{"timing_status":plan["timing_status"],"continuity_bible":plan["continuity_bible"],"scenes":plan["scenes"]})
     (d/"narration.txt").write_text(narration)
@@ -229,7 +243,7 @@ def pipeline(b,g,emit,job_log):
     if not CLI.is_file(): raise ValueError("Phosphene not installed")
     if b.get("workflow")=="staged":
         from render_stages import prepare
-        take,key,_=prepare(d,"draft",b.get("engine","ltx"),plan)
+        take,key,_=prepare(d,"draft",engine,plan,available=capabilities())
         emit("stage",text="Rendering draft footage")
         with subprocess.Popen([sys.executable,"-u",str(ROOT/"render_video.py"),str(take/"project.json")],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True) as proc:
             for line in proc.stdout: job_log(line);emit("render_log",text=line)

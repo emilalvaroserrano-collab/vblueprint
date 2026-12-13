@@ -121,6 +121,16 @@ def main():
             # Select the exact last frame after timeline trimming, aspect normalization and FPS conversion.
             run(['ffmpeg','-v','error','-y','-i',previous,'-vf',f'select=eq(n\\,{previous_frames-1})','-frames:v','1','-threads','1',reference])
             need(reference); reference_hash=hashfile(reference)
+        if index==0 and cfg.get('opening_reference'):
+            asset=cfg['opening_reference']
+            reference=need(path(asset['path']))
+            reference_hash=hashfile(reference)
+            if reference_hash!=asset['sha256']: fail('Opening reference checksum mismatch')
+        if s.get('video_engine') is not None:
+            from model_router import PRESETS
+            engine=s.get('video_engine')
+            if engine not in PRESETS or s.get('video_quality') not in set(sum((list(v) for v in PRESETS[engine].values()),[])):
+                fail('Invalid scene engine or preset: '+sid)
         adapter=provider.get('i2v_argv',[]) if reference else provider.get('argv',[])
         sidecar=p.with_name(p.name+'.continuity.json')
         request_hash=hashobj([s,reference_hash,w,h,fps,n,adapter]) if reference else None
@@ -164,7 +174,7 @@ def main():
                 actual_scene['prompt']=s['prompt']+'\nQA CORRECTION: '+correction
                 actual_scene['seed']=1+(s['seed']+104729)%2147483646
                 pid=root.name if re.fullmatch(r'[a-f0-9]{32}',root.name) else root.parent.parent.name
-                persist_prompts(pid,hashobj(actual_scene),[actual_scene],cfg.get('video_engine','ltx'),m.get('continuity_bible',{}))
+                persist_prompts(pid,hashobj(actual_scene),[actual_scene],s.get('video_engine',cfg.get('video_engine','ltx')),m.get('continuity_bible',{}))
                 ctx=dict(actual_scene);ctx.update(output=str(p),outdir=str(p.parent),width=w,height=h,fps=fps,orientation=orientation,aspect_ratio='9:16' if orientation=='vertical' else '16:9',seconds=math.ceil(n/fps),topic=cfg['topic'],purpose=cfg['content_purpose'],start_image=str(reference) if reference else '',reference_sha256=reference_hash or '',previous_scene_id=continuity.get('previous_scene_id') or '')
                 print(f'REGENERATE {sid} after sampled visual QA',flush=True)
                 run([str(x).format_map(ctx) for x in adapter],timeout=float(provider.get('timeout_seconds',1800)),cwd=root)
@@ -176,7 +186,7 @@ def main():
             dump(output/'scene_qa_summary.json',qa_results)
             if report['verdict']!='sampled_pass':
                 fail(f'Visual QA {report["verdict"]} for {sid}; review evidence in output/scene_qa. Final assembly blocked.')
-        digest=hashfile(p); ledger.append({'scene':sid,'asset':str(p),'sha256':digest,'provenance':s['provenance'],'rights':s['rights'],'label':s.get('label',''),'continuity_mode':mode,'previous_scene_id':continuity.get('previous_scene_id'),'start_image':str(reference) if reference else None,'start_image_sha256':reference_hash})
+        digest=hashfile(p); ledger.append({'scene':sid,'asset':str(p),'sha256':digest,'provenance':s['provenance'],'rights':s['rights'],'label':s.get('label',''),'continuity_mode':mode,'previous_scene_id':continuity.get('previous_scene_id'),'start_image':str(reference) if reference else None,'start_image_sha256':reference_hash,'engine':s.get('video_engine'),'quality':s.get('video_quality')})
         fit=s.get('fit',v.get('fit','cover')); d=n/fps
         if fit=='cover': vf=f'scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}'
         elif fit=='contain': vf=f'scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black'

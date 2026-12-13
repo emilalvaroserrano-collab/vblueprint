@@ -2,15 +2,16 @@
 import argparse,json,subprocess,sys,tempfile,shutil,math,urllib.request
 from pathlib import Path
 CLI=Path.home()/"Library/Application Support/Phosphene/app/current/agents/phosphene_cli.py"
-def select_url():
+def select_url(engine="ltx",quality=None):
     for port in (8931,8932):
         base=f"http://127.0.0.1:{port}"
         try:
             with urllib.request.urlopen(base+"/agents/info",timeout=3) as r:
                 info=json.load(r)
-            if info.get("engines",{}).get("ltx",{}).get("available"):return base
+            e=info.get("engines",{}).get(engine,{})
+            if e.get("available") and (quality is None or quality in e.get("qualities",[])):return base
         except (OSError,ValueError):pass
-    raise RuntimeError("No running local Phosphene LTX service on ports 8931/8932")
+    raise RuntimeError("Requested local Phosphene engine/preset unavailable on ports 8931/8932")
 URL=None
 def call(kind,args,out,prompt):
     result=subprocess.run([sys.executable,str(CLI),"--url",URL,"--json",kind,*args,"--out",str(out),"--timeout","1800","--",prompt],capture_output=True,text=True,timeout=1850)
@@ -24,7 +25,7 @@ def main():
     p=argparse.ArgumentParser(); p.add_argument("--output",required=True);p.add_argument("--seconds",type=int,required=True);p.add_argument("--aspect",required=True,choices=["9:16","16:9"]);p.add_argument("--seed",type=int,required=True);p.add_argument("--start-image");p.add_argument("--engine",choices=["ltx","h3"],default="ltx");p.add_argument("--quality",default="quick");p.add_argument("--prompt",required=True);a=p.parse_args()
     global URL
     if not CLI.is_file(): raise RuntimeError("Phosphene CLI not installed")
-    URL=select_url()
+    URL=select_url(a.engine,a.quality)
     dest=Path(a.output); dest.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="framecraft-",dir=dest.parent) as t:
         root=Path(t); image=a.start_image

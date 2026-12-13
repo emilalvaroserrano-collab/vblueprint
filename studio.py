@@ -87,7 +87,7 @@ class Handler(BaseHTTPRequestHandler):
  def log_message(self,*args): pass
  def reply(self,status,data,ctype='application/json',extra=None):
   if not isinstance(data,bytes): data=json.dumps(data,ensure_ascii=False).encode()
-  self.send_response(status); self.send_header('Content-Type',ctype); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self' blob:; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
+  self.send_response(status); self.send_header('Content-Type',ctype); self.send_header('Content-Length',str(len(data))); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'")
   for k,v in (extra or {}).items(): self.send_header(k,v)
   self.end_headers(); self.wfile.write(data)
  def allowed_hosts(self):
@@ -122,6 +122,9 @@ class Handler(BaseHTTPRequestHandler):
    if path in ('/','/app.js','/style.css'):
     f=ROOT/'web'/('index.html' if path=='/' else path[1:]); self.reply(200,f.read_bytes(),{'/':'text/html; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'}[path]); return
    if path=='/api/config': self.reply(200,{'providers':[{'id':k,'name':v[0],'base':v[1],'env':v[2]} for k,v in PROVIDERS.items()],'default_provider':os.environ.get('AI_PROVIDER','ollama'),'render_project':bool(self.server.render_project),'ffmpeg':bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))}); return
+   if path=='/api/video-engines':
+    from model_router import capabilities
+    self.reply(200,{'engines':capabilities()}); return
    if path=='/api/topic':
     from settings_db import latest_topic, SettingsUnavailable
     try: self.reply(200,latest_topic())
@@ -248,6 +251,11 @@ class Handler(BaseHTTPRequestHandler):
   try:
    self.guard(True)
    path=urlsplit(self.path).path
+   if path=='/api/reference':
+    from reference_assets import upload
+    with LOCK: g=SESSIONS.get(self.headers.get('X-Session'))
+    if not g: raise ValueError('Connect provider before uploading')
+    self.reply(200,upload(self)); return
    if path=='/api/audio':
     from production import upload
     with LOCK: g=SESSIONS.get(self.headers.get('X-Session'))
@@ -327,7 +335,8 @@ class Handler(BaseHTTPRequestHandler):
     d=project(b.get('id','')); phase=b.get('phase'); engine=b.get('engine','ltx')
     with LOCK:
      if JOB['status']=='running': raise ValueError('A production is already running')
-     take,key,_=prepare(d,phase,engine,b.get('plan'))
+     from model_router import capabilities
+     take,key,_=prepare(d,phase,engine,b.get('plan'),available=capabilities())
      JOB.clear(); JOB.update(id=d.name,status='running',phase=phase,take=key,stage='Rendering '+phase,log='')
     def stage_worker():
      try:
@@ -351,7 +360,8 @@ class Handler(BaseHTTPRequestHandler):
     from production import ADAPTER
     args=[sys.executable,str(ADAPTER),'--output','{output}','--seconds','{seconds}','--aspect','{aspect_ratio}','--seed','{seed}']
     expected={'argv':args+['--prompt={prompt}'],'i2v_argv':args+['--start-image','{start_image}','--prompt={prompt}'],'timeout_seconds':3800}
-    variants=[expected]
+    from model_router import adapter_config
+    variants=[expected,adapter_config(ADAPTER)]
     for engine,quality in (('ltx','quick'),('h3','draft')):
      ext=args+['--engine',engine,'--quality',quality]
      variants.append({'argv':ext+['--prompt={prompt}'],'i2v_argv':ext+['--start-image','{start_image}','--prompt={prompt}'],'timeout_seconds':3800})

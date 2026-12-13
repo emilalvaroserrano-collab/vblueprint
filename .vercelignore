@@ -7,3 +7,5 @@ backups/
 *.key
 .env*
 __pycache__/
+
+reference_uploads/

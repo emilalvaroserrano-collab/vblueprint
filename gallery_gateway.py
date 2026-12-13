@@ -22,7 +22,7 @@ def clips(d,url_prefix=None):
         candidates=[p for p in (d/"output/cache").glob(sid+"-*.mp4") if CLIP.fullmatch(p.name) and p.is_file() and p.stat().st_size>0]
         candidates.sort(key=lambda p:p.stat().st_mtime,reverse=True)
         p=candidates[0] if candidates else None
-        out.append({"id":sid,"start":s["start"],"end":s["end"],"mode":s.get("continuity",{}).get("mode"),"anchor":s.get("narration_anchor",""),"url":(url_prefix or "/api/clip/"+d.name+"/")+p.name if p else None})
+        out.append({"id":sid,"start":s["start"],"end":s["end"],"mode":s.get("continuity",{}).get("mode"),"anchor":s.get("narration_anchor",""),"engine":s.get("video_engine"),"quality":s.get("video_quality"),"url":(url_prefix or "/api/clip/"+d.name+"/")+p.name if p else None})
     return out
 
 class Handler(BaseHTTPRequestHandler):

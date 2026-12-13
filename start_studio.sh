@@ -25,4 +25,7 @@ if [ -r "$HOME/.config/framecraft/default-provider" ]; then
   export AI_PROVIDER="$(cat "$HOME/.config/framecraft/default-provider")"
 fi
 export OPENCODE_USERNAME="${OPENCODE_USERNAME:-opencode}"
+if [ -x ./scripts/init-settings-db.sh ]; then
+  ./scripts/init-settings-db.sh >/dev/null 2>&1 || echo "Settings DB unavailable; studio continues without persistence" >&2
+fi
 exec python3 studio.py "$@"

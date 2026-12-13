@@ -117,6 +117,11 @@ class Handler(BaseHTTPRequestHandler):
    if path in ('/','/app.js','/style.css'):
     f=ROOT/'web'/('index.html' if path=='/' else path[1:]); self.reply(200,f.read_bytes(),{'/':'text/html; charset=utf-8','/app.js':'text/javascript; charset=utf-8','/style.css':'text/css; charset=utf-8'}[path]); return
    if path=='/api/config': self.reply(200,{'providers':[{'id':k,'name':v[0],'base':v[1],'env':v[2]} for k,v in PROVIDERS.items()],'default_provider':os.environ.get('AI_PROVIDER','ollama'),'render_project':bool(self.server.render_project),'ffmpeg':bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))}); return
+   if path=='/api/settings':
+    from settings_db import load, SettingsUnavailable
+    try: self.reply(200,load())
+    except SettingsUnavailable as e: self.reply(503,{'error':str(e)})
+    return
    if path=='/api/tts/voices':
     from ergo_tts import speakers
     try: self.reply(200,{'engine':'ergo-v3-mlx','voices':speakers()})
@@ -222,8 +227,25 @@ class Handler(BaseHTTPRequestHandler):
    n=int(self.headers.get('Content-Length','0'))
    if not 0<n<=2*1024*1024: raise ValueError('Invalid request size')
    b=json.loads(self.rfile.read(n)); path=urlsplit(self.path).path
+   if path=='/api/settings':
+    from settings_db import save, sanitize, save_credential, SettingsUnavailable
+    clean=sanitize(b.get('settings'))
+    provider=clean['provider']; base=clean['base']
+    key=b.get('key','')
+    if not isinstance(key,str) or len(key)>8192 or any(c in key for c in ('\r','\n','\0')): raise ValueError('Invalid credential')
+    if not key:
+     with LOCK: g=SESSIONS.get(b.get('token'))
+     if g and g.provider==provider and g.base==base: key=getattr(g,'explicit_key','')
+    try: result=save(clean)
+    except SettingsUnavailable as e: self.reply(503,{'error':str(e)}); return
+    if key: save_credential(provider,base,key)
+    self.reply(200,result); return
    if path=='/api/connect':
-    g=Gateway(b['provider'],b.get('base',''),b.get('key','')); token=secrets.token_urlsafe(32)
+    from settings_db import validate_provider,get_credential
+    provider=b['provider']; base=validate_provider(provider,b.get('base','')); explicit=b.get('key','')
+    if not isinstance(explicit,str) or len(explicit)>8192 or any(c in explicit for c in ('\r','\n','\0')): raise ValueError('Invalid credential')
+    g=Gateway(provider,base,explicit or get_credential(provider,base)); g.explicit_key=explicit
+    token=secrets.token_urlsafe(32)
     # Verify model discovery if possible; some custom gateways do not implement listing.
     try: models=g.models(); warning=''
     except ValueError as e: models=[]; warning=str(e)+'; manual model entry remains available (connection unverified).'
